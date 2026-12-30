@@ -3,6 +3,7 @@
 
 #import "FBPlus.h"
 #import "FBPPrefs.h"
+#import "LEM130.h"
 #import "../Features/Audio/FBPBackgroundPlay.h"
 
 #import <mach-o/dyld.h>
@@ -152,6 +153,7 @@ static void FBPReportDuplicateLoads(void) {
         // Runs once the app does. What was not there yet is looked for once more.
         dispatch_async(dispatch_get_main_queue(), ^{
             FBPAppHasStarted();
+            LEMStartTools();
             FBPInstallHooks();
             FBPTraceLine(@"launch · the app runs");
         });

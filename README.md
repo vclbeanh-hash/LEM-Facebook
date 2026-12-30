@@ -1,6 +1,6 @@
 <div align="center">
   <img src="resources/logo.png" width="90" alt="Facebook Plus logo">
-  <h1>LEM Facebook 1.1.29</h1>
+  <h1>LEM Facebook 1.1.30</h1>
 
   <p>
     <strong>The ultimate privacy and enhancement tweak for the Facebook iOS app.</strong><br>
@@ -17,11 +17,24 @@
 
 ## Bản chỉnh sửa của LEM · 30/12/2026
 
-LEM (@anhblue1102) phát triển bản 1.1.29 từ [Facebook Plus](https://github.com/shajon-dev/Facebook-Plus) của S. SHAJON. Xem [các thay đổi của LEM](#lem-mod), [GNU GPL phiên bản 3](LICENSE) và [ghi công bên thứ ba](THIRD_PARTY_NOTICES.md). Phần mềm được cung cấp không kèm bảo hành trong phạm vi pháp luật cho phép.
+LEM (@anhblue1102) phát triển bản 1.1.30 từ [Facebook Plus](https://github.com/shajon-dev/Facebook-Plus) của S. SHAJON. Xem [các thay đổi của LEM](#lem-mod), [GNU GPL phiên bản 3](LICENSE) và [ghi công bên thứ ba](THIRD_PARTY_NOTICES.md). Phần mềm được cung cấp không kèm bảo hành trong phạm vi pháp luật cho phép.
 
-Bản mã nguồn công khai bỏ font Stay With Me khỏi thư mục tài nguyên và dữ liệu nhúng. Bản này dùng 15 tệp font theo [SIL OFL 1.1](resources/fonts/OFL.txt). Mã [fishhook](src/Core/fishhook/LICENSE) được đóng gói trực tiếp. Để build gói rootless mà không cần IPA, cài Theos và iPhoneOS SDK theo hướng dẫn bên dưới rồi chạy `python3 build.py --rootless --no-ipa`.
+Bản mã nguồn này bỏ font Stay With Me khỏi thư mục tài nguyên và dữ liệu nhúng. Bản này dùng 15 tệp font theo [SIL OFL 1.1](resources/fonts/OFL.txt). Mã [fishhook](src/Core/fishhook/LICENSE) được đóng gói trực tiếp. Để build gói rootless mà không cần IPA, cài Theos và iPhoneOS SDK theo hướng dẫn bên dưới rồi chạy `python3 build.py --rootless --no-ipa`.
 
 Các liên kết tới bản phát hành của shajon-dev bên dưới thuộc dự án gốc.
+
+## Bản thử nghiệm 1.1.30 · 30/12/2026
+
+Nhấn giữ một tab Facebook để mở cài đặt, sau đó chọn **LEM mod**. Các tiện ích mới mặc định tắt.
+
+- **Ảnh nền cá nhân**. Chọn một ảnh tĩnh từ thư viện. LEM cắt ảnh theo khung dọc và lưu bản sao trên máy. Nếu theme đang tắt, LEM chọn theme theo mùa. Dùng thanh độ rõ để điều chỉnh. Tắt ảnh để giữ bản sao hoặc xóa để bỏ hẳn.
+- **Hiệu ứng chạm**. Vòng sáng theo màu theme. Tự tắt khi iOS bật Giảm chuyển động.
+- **Lắc máy che nội dung**. Lắc để phủ màn hình Facebook, chạm để mở lại. Đây là lớp che hình ảnh, không khóa ứng dụng và không tắt âm thanh.
+- **Tự chuyển Reels**. Chuyển khi video phát hết trên trình xem dọc được nhận diện. Tạm ngừng khi đang kéo, khi che nội dung hoặc khi app ở nền.
+- **LEM Quick Menu**. Kéo nút lấp lánh sang mép trái hoặc phải. Chạm để bật tắt tiện ích hoặc che ngay. Dùng hiệu ứng kính hệ thống nếu có, dự phòng bằng nền mờ.
+- **Trang chủ**. Trong 10 giây đầu lúc mở ứng dụng hoặc trở lại từ nền, LEM bỏ qua ba bộ lọc bài đề xuất, Trang và người có thể quen. Các mục đã tải có thể vẫn hiển thị sau đó. Các công tắc được giữ nguyên.
+
+Để kiểm tra trên máy thật, so sánh thời gian hiện bài đầu tiên qua vài lần mở trên cùng mạng với 1.1.29. Kiểm tra cả khi mở lại từ nền và khi cuộn sang trang tiếp theo. Bản này chưa có số liệu tốc độ trên thiết bị.
 
 ## ✨ Features
 
@@ -156,9 +169,8 @@ app-icons, and the bundled **Open in Facebook** Safari extension, all fakesigned
 
 This project requires [Theos](https://theos.dev) to build. Ensure you have it installed and configured.
 
-1. **Clone the repository**:
+1. **Extract LEM-Facebook-1.1.30-source.zip** and open the project folder.
    ```bash
-   git clone https://github.com/vclbeanh-hash/LEM-Facebook.git
    cd LEM-Facebook
    ```
 
@@ -335,7 +347,7 @@ Please refer to the `LICENSE` file for more details.
 
 **This is a modified version of Facebook Plus.** The original is by S. SHAJON:
 <https://github.com/shajon-dev/Facebook-Plus>. It was changed by LEM (Telegram @anhblue1102), starting from
-version 1.1.4, last changed on 2026-12-30 (1.1.29). It keeps the original name, author and licence (GPL-3.0) and
+version 1.1.4, last changed on 2026-12-30 (1.1.30). It keeps the original name, author and licence (GPL-3.0) and
 comes with no warranty. It is not an official release: please report problems with it to LEM, not to S. SHAJON.
 
 Added by LEM:
@@ -353,5 +365,5 @@ Added by LEM:
 - Text and icons built into the dylib, hooks without Substrate (`tools/gen-embedded-resources.py`, `src/Core/LEMHook.m`)
 
 **Tiếng Việt.** Đây là bản chỉnh sửa của Facebook Plus. Bản gốc của S. SHAJON, LEM sửa từ bản 1.1.4, lần sửa cuối
-30/12/2026 (1.1.29). Giữ nguyên tên, tác giả và giấy phép GPL-3.0, không kèm bảo hành. Đây không phải bản chính thức:
+30/12/2026 (1.1.30). Giữ nguyên tên, tác giả và giấy phép GPL-3.0, không kèm bảo hành. Đây không phải bản chính thức:
 lỗi của bản này xin báo cho LEM, đừng báo cho S. SHAJON.

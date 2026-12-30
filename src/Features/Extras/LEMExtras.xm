@@ -93,6 +93,16 @@ static void lemBringToSpeed(FBVideoPlaybackController *player) {
     FBPTraceFire("reels.speed.applied");
 }
 
+#import "LEM130.h"
+%group LEMAutoNext
+%hook FBShortsViewerVideoPlayerComponentController
+- (void)videoPlaybackControllerDidFinishPlayback:(id)player {
+    %orig;
+    LEMReelEnded(self);
+}
+%end
+%end
+
 %group LEMReelSpeed
 
 %hook FBVideoPlaybackController
@@ -251,6 +261,9 @@ void FBPInitExtras(void) {
         }];
     }
 
+    if (lemHas("FBShortsViewerVideoPlayerComponentController", @selector(videoPlaybackControllerDidFinishPlayback:), NO)) {
+        FBP_ONCE(gAutoNextLEM) { %init(LEMAutoNext); }
+    }
     if (lemHas("FBVideoPlaybackController", @selector(setRate:callsite:), NO) &&
         lemHas("FBVideoPlaybackController", @selector(rate), NO) &&
         lemHas("FBShortsViewerVideoPlayerComponentController", @selector(videoPlaybackControllerDidStartPlayback:info:), NO) &&

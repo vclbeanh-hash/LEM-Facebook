@@ -22,6 +22,10 @@ NSArray<NSString *> *LEMSeasons(void) {
     return all;
 }
 
+#import "LEM130.h"
+static UIImage *photo;
+static NSString *photoID;
+UIImage *LEMPersonalImage(void) { return photo; }
 static NSString *gTheme; // nil: off
 static CGFloat gShade = 0.4;
 static void lemMixPlain(void);
@@ -47,6 +51,13 @@ BOOL LEMSeasonRefresh(void) {
     NSString *theme = lemPicked();
     CGFloat shade = 1 - MIN(MAX([FBPPrefs.shared doubleForKey:FBPKeyLemSeasonClear], 0.2), 0.82);
     BOOL other = !(theme == gTheme || [theme isEqualToString:gTheme]) || (theme && fabs(shade - gShade) > 0.004);
+    NSString *identity = theme && FBPEnabled(@"lemPhotoOn") ? [FBPPrefs.shared stringForKey:@"lemPhotoID"] : nil;
+    if (!(identity == photoID || [identity isEqualToString:photoID])) {
+        NSString *base=NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,NSUserDomainMask,YES).firstObject;
+        photo=identity.length ? [UIImage imageWithContentsOfFile:[base stringByAppendingPathComponent:@"LEM-Facebook/Wallpaper.jpg"]] : nil;
+        photoID=photo ? identity : nil;
+        other=YES;
+    }
     gTheme = theme;
     gShade = shade;
     lemMixPlain();
@@ -364,8 +375,8 @@ void LEMSeasonFitGround(UIView *view) {
 }
 
 void LEMSeasonLayGround(UIView *view, BOOL bar) {
-    if (!gTheme || gPlain || LEMSeasonHasGround(view)) return;
-    UIImage *picture = LEMSeasonArt([@"bg-" stringByAppendingString:gTheme]);
+    if (!gTheme || (gPlain && !photo) || LEMSeasonHasGround(view)) return;
+    UIImage *picture = photo ?: LEMSeasonArt([@"bg-" stringByAppendingString:gTheme]);
     if (!picture) return;
     LEMSeasonGround *ground = [LEMSeasonGround layer];
     ground.bar = bar;
@@ -376,7 +387,7 @@ void LEMSeasonLayGround(UIView *view, BOOL bar) {
     ground.contentsScale = picture.scale;
     CALayer *shade = [CALayer layer];
     // All the darkness there is between the picture and the words.
-    shade.backgroundColor = [UIColor colorWithRed:0.02 green:0.02 blue:0.05 alpha:gShade].CGColor;
+    shade.backgroundColor = (photo && LEMSeasonStyle()==UIUserInterfaceStyleLight) ? [UIColor colorWithWhite:1 alpha:gShade].CGColor : [UIColor colorWithRed:0.02 green:0.02 blue:0.05 alpha:gShade].CGColor;
     [ground addSublayer:shade];
     ground.shade = shade;
     objc_setAssociatedObject(view, kGround, ground, OBJC_ASSOCIATION_RETAIN_NONATOMIC);

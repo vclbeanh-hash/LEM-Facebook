@@ -22,6 +22,7 @@
 #import "FBPPrefs.h"
 #import "FBPHeaders.h"
 #import "LEMSeason.h"
+#import "LEM130.h"
 
 #import <QuartzCore/QuartzCore.h>
 #import <dlfcn.h>
@@ -45,7 +46,7 @@ static BOOL gSeasonMoved = NO;
 
 /// A theme with a picture behind the pages. The plain ones go the way of the black: every
 /// grey gets a colour of its own, and nothing is made see-through.
-static BOOL lemPictured(void) { return LEMSeasonTheme() && !LEMSeasonPlain(); }
+static BOOL lemPictured(void) { return LEMSeasonTheme() && (!LEMSeasonPlain() || LEMPersonalImage()); }
 
 /// The appearance all this is for: dark, but light with a theme for light pages.
 static UIUserInterfaceStyle lemWanted(void) { return LEMSeasonTheme() ? LEMSeasonStyle() : UIUserInterfaceStyleDark; }
@@ -730,6 +731,7 @@ static LEMSurface lemSurfaceOf(UIView *view, UIColor *original) {
 static UIColor *lemSeasonTone(UIColor *resolved, LEMSurface surface) {
     CGFloat alpha = 1, grey = lemGrey(resolved, &alpha);
     if (surface == LEMSurfaceClear) return UIColor.clearColor;
+    if (lemLight() && LEMPersonalImage() && surface==LEMSurfaceCard && grey>0.8) return [UIColor colorWithWhite:1 alpha:0.22*alpha];
     if (surface == LEMSurfaceSolid) return [LEMSeasonBarColor() colorWithAlphaComponent:alpha];
     if (surface == LEMSurfaceBox) return [UIColor colorWithWhite:0 alpha:alpha * 0.24];
     if (grey < 0.19) return UIColor.clearColor;   // #18191A and #242526, the page and its cards

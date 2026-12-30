@@ -87,6 +87,7 @@ FacebookPlus_FILES = \
 	src/Features/AccountAnalysis/LEMPeople.m \
 	src/Features/Extras/LEMWords.m \
 	src/Features/Extras/LEMWordsController.m \
+	src/Features/Extras/LEM130.m \
 	src/Features/Extras/LEMExtras.xm \
 	src/Features/Live/LEMLiveVideo.xm \
 	src/Features/AccountAnalysis/LEMPeopleScan.xm \

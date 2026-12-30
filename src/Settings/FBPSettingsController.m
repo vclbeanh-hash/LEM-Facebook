@@ -19,6 +19,7 @@
 #import "FBPSheet.h"
 #import "FBPToast.h"
 #import "LEMSeason.h"
+#import "LEM130.h"
 #import "LEMMenu.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "FBPAppIconController.h"
@@ -1298,9 +1299,18 @@ static NSArray<NSDictionary *> *FBPLemSections(void) {
     NSMutableDictionary *seasonRow = [FBPActionRow(kActionLemSeason, FBPL(@"row.lemseason.title"), FBPL(@"row.lemseason.desc"), @"leaf.fill", NO) mutableCopy];
     seasonRow[kRowValue] = FBPL([@"row.lemseason." stringByAppendingString:seasonMode]);
     NSMutableArray *season = [NSMutableArray arrayWithObject:seasonRow];
+    [season addObject:FBPActionRow(@"lemPhotoPick", @"Chọn ảnh nền cá nhân", @"Chọn từ thư viện. Giữ màu và hiệu ứng của theme. Nếu chưa chọn theme, tự bật theo mùa.", @"photo.on.rectangle", NO)];
+    if ([FBPPrefs.shared stringForKey:@"lemPhotoID"].length) {
+        [season addObject:FBPSwitchRow(@"lemPhotoOn", @"Dùng ảnh cá nhân", @"Tắt để trở về nền của theme.", @"photo")];
+        [season addObject:FBPActionRow(@"lemPhotoClear", @"Xóa ảnh nền đã lưu", @"Chỉ xóa bản sao trong LEM.", @"trash", YES)];
+    }
+    [season addObject:FBPSwitchRow(@"lemTouch", @"Hiệu ứng chạm", @"Vòng sáng theo màu theme. Tôn trọng Giảm chuyển động.", @"hand.tap.fill")];
+    [season addObject:FBPSwitchRow(@"lemShake", @"Lắc máy che nội dung", @"Lắc để che Facebook. Chạm để hiện lại. Âm thanh vẫn phát.", @"eye.slash.fill")];
+    [season addObject:FBPSwitchRow(@"lemAutoReels", @"Tự chuyển Reels", @"Chuyển sang thước phim kế tiếp khi xem hết.", @"arrow.down.circle.fill")];
+    [season addObject:FBPSwitchRow(@"lemQuick", @"LEM Quick Menu", @"Kéo nút nổi đến mép màn hình. Chạm để mở phím tắt.", @"sparkles")];
     if (![seasonMode isEqualToString:@"off"]) {
         BOOL pictured = !LEMThemeIsPlain(seasonMode);
-        if (pictured) [season addObject:@{ kRowType : kTypeSlider, kRowKey : FBPKeyLemSeasonClear, kRowTitle : FBPL(@"row.lemseasonshade.title"),
+        if (pictured || [FBPPrefs.shared stringForKey:@"lemPhotoID"].length) [season addObject:@{ kRowType : kTypeSlider, kRowKey : FBPKeyLemSeasonClear, kRowTitle : FBPL(@"row.lemseasonshade.title"),
                              kRowDesc : FBPL(@"row.lemseasonshade.desc"), kRowIcon : @"circle.lefthalf.filled" }];
         [season addObject:FBPActionRow(kActionLemSeasonAll, FBPL(@"row.lemseasonall.title"), FBPL(@"row.lemseasonall.desc"), @"wand.and.stars", NO)];
         [season addObject:FBPSwitchRow(FBPKeyLemSeasonButtons, FBPL(@"row.lemseasonbuttons.title"), FBPL(@"row.lemseasonbuttons.desc"), @"hand.thumbsup.fill")];
@@ -1784,6 +1794,11 @@ static void LEMShowLicence(UINavigationController *nav) {
         [self presentLemCustomColorChooserForKey:FBPKeyLemTextCustomColor title:FBPL(@"row.lemtextcustom.title")];
     } else if ([action isEqualToString:kActionLemPlate]) {
         [self presentLemPlatePicker];
+    } else if ([action isEqualToString:@"lemPhotoPick"]) {
+        LEMPickWallpaper(self);
+    } else if ([action isEqualToString:@"lemPhotoClear"]) {
+        LEMClearWallpaper();
+        [self reloadCurrentCategory];
     } else if ([action isEqualToString:kActionLemSeasonAll]) {
         LEMMenuMatchAll();
         [self reloadCurrentCategory];

@@ -183,8 +183,20 @@ typedef NS_OPTIONS(uint32_t, FBPFeedFilterFlag) {
 };
 
 static atomic_uint gFBPFeedFilterFlags = 0;
+// Give initial pagination a head start without changing saved preferences.
+static atomic_bool lemWarm = false;
+static void lemWarmFeed(void) {
+    static unsigned epoch;
+    unsigned current=++epoch;
+    atomic_store_explicit(&lemWarm,false,memory_order_relaxed);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
+        if (current==epoch) atomic_store_explicit(&lemWarm,true,memory_order_relaxed);
+    });
+}
 
 static inline BOOL FBPFeedFilterOn(FBPFeedFilterFlag flag) {
+    if ((flag == FBPFeedFilterRecommendations || flag == FBPFeedFilterPYMK || flag == FBPFeedFilterSuggestedPages)
+        && !atomic_load_explicit(&lemWarm, memory_order_relaxed)) return NO;
     return (atomic_load_explicit(&gFBPFeedFilterFlags, memory_order_relaxed) & flag) != 0;
 }
 
@@ -394,7 +406,9 @@ static BOOL FBPShouldFilterModel(id model) {
         NSString *category = [model category];
         if ([category isKindOfClass:NSString.class]) {
             NSString *key = FBPCategoryMap()[category];
-            if (key && FBPEnabled(key)) return YES;
+            if (key == FBPKeyNoRecs) { if (FBPFeedFilterOn(FBPFeedFilterRecommendations)) return YES; }
+            else if (key == FBPKeyNoPYMK) { if (FBPFeedFilterOn(FBPFeedFilterPYMK)) return YES; }
+            else if (key && FBPEnabled(key)) return YES;
         }
     }
 
@@ -588,6 +602,11 @@ void FBPInitFeedHooks(void) {
 
     // The installer re-runs on every dyld image load, so this needs a latch.
     FBP_ONCE(gFeedUnitLogging) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            lemWarmFeed();
+            [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification
+                object:nil queue:NSOperationQueue.mainQueue usingBlock:^(__unused NSNotification *note){ lemWarmFeed(); }];
+        });
         FBPRefreshFeedUnitLogging();
         FBPRefreshFeedFilterFlags();
         [NSNotificationCenter.defaultCenter
