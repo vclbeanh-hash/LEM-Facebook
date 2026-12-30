@@ -1,0 +1,468 @@
+// Removes the affiliate / product-link banner that Facebook pins to the bottom
+// of the comment sheet (https://github.com/shajon-dev/Facebook-Plus/issues/3).
+//
+// The CTA sits in the comment stream's sticky footer, not in the composer and
+// not in the comment list, so the feed / Marketplace ad hooks never see it: its
+// classes carry no "Ad"/"Sponsored" token.
+//
+// FBCommentStreamRootComponentModel carries the footer as two read-only
+// properties, stickyFooterController and stickyFooterStory. The root component
+// spec reads them to decide whether to build the sticky footer container at
+// all, and a post with no attached link leaves them nil, rendering with no
+// footer bar and no reserved gap, so returning nil from both getters puts the
+// sheet into a state Facebook's own code already produces. The composer is a
+// separate composerConfiguration / isComposerHidden pair and stays untouched.
+//
+// Every class, selector and struct in this file was checked against the
+// Objective-C metadata of FBSharedFramework, which is linked at launch, on more
+// than one release. Nothing here is written against a version number: each group
+// installs only once the runtime confirms what it hooks, so a rename costs that
+// one surface rather than the comment sheet.
+
+#import "FBPlus.h"
+#import "FBPPrefs.h"
+#import "FBPHeaders.h"
+#import "FBPTrace.h"
+
+#import <objc/runtime.h>
+
+#pragma mark - Comment composer quick reaction emoji bar
+
+// FBStaticEmojiBannerController mounts a 52pt emoji strip ("static-emoji-banner")
+// above the comment input row. Hiding that view leaves a 52pt blank slot, because
+// the composer sizes its container to 104.3pt while a bannerProvidingBlock is
+// live; withholding the block instead collapses it to 52pt with no gap, keeping
+// the hairline border, text box, media button and '+'.
+//
+// Three selectors on the class are worth nothing to us: -hideBannerDueToPrimaryBanner
+// and -showBannerIfValidWithComposerState: are a bare `ret`, folded onto the
+// shared empty-function address, and -shouldHideComposerViewTopBorder already
+// tail-calls a stub returning NO, so hooking it to return NO changes nothing.
+
+%group FBPCommentEmojiBanner
+
+%hook FBStaticEmojiBannerController
+
+- (void)commentComposerComponentDidMount {
+    if (FBPEnabled(FBPKeyNoCommentEmojiBar)) {
+        FBPTraceFire("comments.FBStaticEmojiBannerController.didMount.suppressed");
+        return;
+    }
+    %orig;
+}
+
+- (id)_bannerProvidingBlock {
+    if (FBPEnabled(FBPKeyNoCommentEmojiBar)) {
+        return nil;
+    }
+    return %orig;
+}
+
+%end
+
+%end // FBPCommentEmojiBanner
+
+#pragma mark - Comment-stream sticky footer (affiliate / product banner)
+
+%group FBPCommentProductBanner
+
+%hook FBCommentStreamRootComponentModel
+
+- (id)stickyFooterController {
+    FBPTraceFire("comments.FBCommentStreamRootComponentModel.stickyFooterController");
+    // nil is the "no footer for this post" value Facebook already sets for a post
+    // with no attached link, so the sheet renders exactly as it does there.
+    if (FBPEnabled(FBPKeyNoCommentProductBanner)) return nil;
+    return %orig;
+}
+
+- (id)stickyFooterStory {
+    FBPTraceFire("comments.FBCommentStreamRootComponentModel.stickyFooterStory");
+    if (FBPEnabled(FBPKeyNoCommentProductBanner)) return nil;
+    return %orig;
+}
+
+%end
+
+%end // FBPCommentProductBanner
+
+#pragma mark - Reels creator-storefront product tag
+
+// The same affiliate CTA also appears as an in-video product card ON a Reel. The
+// Swift class FBShortsCreatorStorefrontProductTagResolver answers whether a Reel
+// carries one through its @objc gate +hasAnyPayloadWithFragment:; NO is the state
+// the app already renders for every untagged Reel, so the card is never built.
+// Bound to the resolved Swift runtime class in %init, on the same toggle as the
+// comment banner, since to the user both are "the product/affiliate banner".
+%group FBPReelsProductTag
+
+%hook FBPShortsProductTagResolver
+
++ (BOOL)hasAnyPayloadWithFragment:(id)fragment {
+    if (FBPEnabled(FBPKeyNoCommentProductBanner)) {
+        FBPTraceFire("reels.CreatorStorefrontProductTag.hasAnyPayload.suppressed");
+        return NO;
+    }
+    return %orig;
+}
+
+%end
+
+%end // FBPReelsProductTag
+
+#pragma mark - Page video post affiliate / product banner (Issue #13)
+
+// Video posts on Pages marked "Commission eligible" show a product banner under
+// the video, which opens an affiliate tracking link
+// (https://github.com/shajon-dev/Facebook-Plus/issues/13). Two levels:
+// 1. View: an FDSTouchStateComponentView labelled
+//    "fig-card-content-landscape-attachment" with a video sibling is hidden and
+//    tagged, and later setHidden:NO calls are dropped while it carries the tag,
+//    so ComponentKit cannot un-hide it after mounting.
+// 2. Layout: FDSTouchStateComponent gets an override of
+//    -computeLayoutThatFits:restrictedToSize:relativeToParentSize:, whose arm64
+//    trampoline preserves x8, calls the CKCompositeComponent IMP, and zeroes
+//    size.height for a Bloks subtree with no video/media/photo/image/player in
+//    it, collapsing the 56pt gap.
+
+#define FBP_BANNER_LABEL "fig-card-content-landscape-attachment"
+#define FBP_BANNER_TAG_MAGIC ((NSInteger)0x424B4E52L)
+
+static BOOL FBPHasClass(id view, const char *name, int depth) {
+    if (!view || depth > 16) return NO;
+    if (strcmp(object_getClassName(view), name) == 0) return YES;
+    if ([view respondsToSelector:@selector(subviews)]) {
+        for (id sub in [view subviews]) {
+            if (FBPHasClass(sub, name, depth + 1)) return YES;
+        }
+    }
+    return NO;
+}
+
+static BOOL FBPIsVideoFooter(UIView *view) {
+    UIView *sup = view.superview;
+    if (!sup) return NO;
+    for (UIView *sv in sup.subviews) {
+        if (sv == view) continue;
+        if (FBPHasClass(sv, "FBVideoPlaybackContainerView", 0) ||
+            FBPHasClass(sv, "FBVideoPlayerComponentStatefulView", 0)) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+static void FBPProcessVideoBannerView(UIView *view) {
+    if (!FBPEnabled(FBPKeyNoCommentProductBanner)) return;
+    if (strcmp(object_getClassName(view), "FDSTouchStateComponentView") != 0) return;
+
+    NSString *al = view.accessibilityLabel;
+    NSString *ai = view.accessibilityIdentifier;
+    BOOL isTarget = (al && [al isEqualToString:@FBP_BANNER_LABEL]) ||
+                    (ai && [ai isEqualToString:@FBP_BANNER_LABEL]);
+    BOOL want = isTarget && FBPIsVideoFooter(view);
+    NSInteger tag = view.tag;
+
+    if (want) {
+        if (!view.isHidden) {
+            view.hidden = YES;
+            FBPTraceFire("comments.videoProductBanner.view.suppressed");
+        }
+        if (tag != FBP_BANNER_TAG_MAGIC) {
+            view.tag = FBP_BANNER_TAG_MAGIC;
+        }
+    } else if (tag == FBP_BANNER_TAG_MAGIC) {
+        view.tag = 0;
+        view.hidden = NO;
+    }
+}
+
+%group FBPVideoProductBanner
+
+%hook FDSTouchStateComponentView
+
+- (void)didMoveToWindow {
+    %orig;
+    FBPProcessVideoBannerView(self);
+}
+
+- (void)didMoveToSuperview {
+    %orig;
+    FBPProcessVideoBannerView(self);
+}
+
+- (void)layoutSubviews {
+    %orig;
+    FBPProcessVideoBannerView(self);
+}
+
+- (void)setHidden:(BOOL)hidden {
+    if (!hidden && [(UIView *)self tag] == FBP_BANNER_TAG_MAGIC && FBPEnabled(FBPKeyNoCommentProductBanner)) {
+        return;
+    }
+    %orig(hidden);
+}
+
+%end
+
+%end // FBPVideoProductBanner
+
+static int gFBPWalkFlags = 0;
+
+static BOOL FBPContainsCaseInsensitive(const char *s, const char *pat) {
+    if (!s || !pat) return NO;
+    for (; *s; s++) {
+        const char *a = s, *b = pat;
+        while (*a && *b && ((*a | 32) == (*b | 32))) { a++; b++; }
+        if (!*b) return YES;
+    }
+    return NO;
+}
+
+static void FBPClassify(const char *cn) {
+    if (!cn) return;
+    if (FBPContainsCaseInsensitive(cn, "bloks")) gFBPWalkFlags |= 1;
+    if (FBPContainsCaseInsensitive(cn, "video") ||
+        FBPContainsCaseInsensitive(cn, "media") ||
+        FBPContainsCaseInsensitive(cn, "photo") ||
+        FBPContainsCaseInsensitive(cn, "image") ||
+        FBPContainsCaseInsensitive(cn, "player")) {
+        gFBPWalkFlags |= 2;
+    }
+}
+
+static void FBPWalkComponents(id c, int depth) {
+    if (!c || depth > 9) return;
+    FBPClassify(object_getClassName(c));
+    SEL selCount = @selector(numberOfChildren);
+    SEL selChild = @selector(childAtIndex:);
+    if (![c respondsToSelector:selCount] || ![c respondsToSelector:selChild]) return;
+
+    typedef unsigned long (*FBPCountFn)(id, SEL);
+    typedef id (*FBPChildFn)(id, SEL, unsigned long);
+
+    FBPCountFn countFn = (FBPCountFn)[c methodForSelector:selCount];
+    unsigned long n = countFn ? countFn(c, selCount) : 0;
+    if (n > 8) n = 8;
+    FBPChildFn childFn = (FBPChildFn)[c methodForSelector:selChild];
+    if (childFn) {
+        for (unsigned long i = 0; i < n; i++) {
+            FBPWalkComponents(childFn(c, selChild, i), depth + 1);
+        }
+    }
+}
+
+static inline BOOL FBPPlausiblePtr(void *p) {
+    uintptr_t u = (uintptr_t)p;
+    return u > 0x100000000ULL && u < 0x800000000000ULL && !(u & 7);
+}
+
+static void FBPWalkLayout(char *l, int depth) {
+    if (!l || depth > 10) return;
+    void *compPtr = *(void **)l;
+    if (FBPPlausiblePtr(compPtr)) {
+        id comp = (__bridge id)compPtr;
+        FBPClassify(object_getClassName(comp));
+    }
+    void *vec = *(void **)(l + 24);
+    if (!FBPPlausiblePtr(vec)) return;
+    char *b = *(char **)vec;
+    char *e = *(char **)((char *)vec + 8);
+    if (!FBPPlausiblePtr(b) || !FBPPlausiblePtr(e) || e < b) return;
+    uintptr_t bytes = (uintptr_t)(e - b);
+    if (bytes % 64 || bytes / 64 > 64) return;
+    for (uintptr_t i = 0; i < bytes / 64; i++) {
+        FBPWalkLayout(b + i * 64 + 16, depth + 1);
+    }
+}
+
+#if defined(__arm64__) || defined(__aarch64__)
+void *gFBPSuperLayoutIMP __attribute__((used)) = NULL;
+
+// extern "C" is load-bearing: logos compiles every .xm as Objective-C++, and
+// the assembly below calls plain `_FBPFdsDecide`. A file-scope variable keeps
+// its unmangled symbol, so gFBPSuperLayoutIMP needs none.
+extern "C" __attribute__((used)) int FBPFdsDecide(id self, char *sret) {
+    if (!FBPEnabled(FBPKeyNoCommentProductBanner)) return 0;
+    int f;
+    gFBPWalkFlags = 0; FBPWalkComponents(self, 0); f = gFBPWalkFlags;
+    gFBPWalkFlags = 0; FBPWalkLayout(sret, 0);     f |= gFBPWalkFlags;
+    int shouldCollapse = (f & 1) && !(f & 2);
+    if (shouldCollapse) {
+        FBPTraceFire("comments.videoProductBanner.layout.collapsed");
+    }
+    return shouldCollapse;
+}
+
+// x8 holds the caller's struct-return buffer and x0 the component, and the
+// superclass call clobbers both, so each is parked in a callee-saved register
+// first; x1 to x3 and v0 to v1 carry the size arguments through untouched.
+__asm__(
+    ".text\n.align 2\n.globl _FBPLayoutTrampoline\n_FBPLayoutTrampoline:\n"
+    "stp x29,x30,[sp,#-32]!\n"
+    "stp x19,x20,[sp,#16]\n"
+    "mov x29,sp\n"
+    "mov x19,x8\n"
+    "mov x20,x0\n"
+    "adrp x9,_gFBPSuperLayoutIMP@PAGE\n"
+    "ldr x9,[x9,_gFBPSuperLayoutIMP@PAGEOFF]\n"
+    "blr x9\n"
+    "mov x0,x20\n"
+    "mov x1,x19\n"
+    "bl _FBPFdsDecide\n"
+    "cbz w0,1f\n"
+    "str xzr,[x19,#16]\n"
+    "1:\n"
+    "ldp x19,x20,[sp,#16]\n"
+    "ldp x29,x30,[sp],#32\n"
+    "ret\n"
+);
+// Same reason: the assembly defines `_FBPLayoutTrampoline`, unmangled.
+extern "C" void FBPLayoutTrampoline(void);
+#endif
+
+#pragma mark - All comments by default
+
+/// The sort the picker lists as "All comments", beside RANKED_FILTERED_INTENT_V1
+/// ("Most relevant") and REVERSE_CHRONOLOGICAL_UNFILTERED_INTENT_V1 ("Newest").
+/// A stream nobody sorted by hand carries no sort at all, hence "Most relevant".
+static NSString *const kFBPAllCommentsIntent = @"CHRONOLOGICAL_UNFILTERED_INTENT_V1";
+
+/// _FBCommentsQueryOptions opens with two BOOLs and then selectedRenderingIntent,
+/// so this prefix fixes that field's offset however many fields Facebook appends
+/// behind it. The struct is never spelled out: it runs well over 16 bytes, so
+/// AAPCS64 hands the initialiser a pointer to the caller's own copy, and filling
+/// the field in place is what the caller would otherwise have done. Spelling it
+/// out to hook the getter that returns it by value is the thing that cannot be
+/// version-proof: one field short and the getter overruns its caller's buffer.
+static const char *const kFBPQueryOptionsHead = "{_FBCommentsQueryOptions=BB@";
+static const ptrdiff_t kFBPSelectedIntentOffset = 8;
+
+%group FBPCommentOrdering
+
+%hook FBCommentDataFetchUpdatingController
+
+- (id)initWithFeedback:(id)feedback
+    refreshTriggerAnnouncer:(id)announcer
+                    toolbox:(id)toolbox
+           focusedCommentID:(id)focusedCommentID
+       focusedReplyAncestry:(id)focusedReplyAncestry
+               queryOptions:(void *)queryOptions {
+    // Only where the stream carries no sort of its own: one the reader chose
+    // from the sheet arrives here already filled in and has to stand.
+    if (queryOptions && FBPEnabled(FBPKeyAllComments)) {
+        void **intent = (void **)((char *)queryOptions + kFBPSelectedIntentOffset);
+        if (!*intent) {
+            // __bridge, not a transfer: the constant string outlives every stream.
+            *intent = (__bridge void *)kFBPAllCommentsIntent;
+            FBPTraceFire("comments.queryOptions.allComments");
+        }
+    }
+    return %orig;
+}
+
+%end
+
+/// The sheet's own tick and the label above the comments read the emitter, not
+/// the query, so without this the comments come back unfiltered while the
+/// button still reads "Most relevant".
+%hook FBCommentSelectedOrderingEmitter
+
+- (instancetype)init {
+    id emitter = %orig;
+    if (emitter && FBPEnabled(FBPKeyAllComments)) {
+        Ivar selected = class_getInstanceVariable([emitter class], "_selectedRenderingIntent");
+        if (selected) object_setIvar(emitter, selected, (id)kFBPAllCommentsIntent);
+    }
+    return emitter;
+}
+
+%end
+
+%end
+
+#pragma mark - Init
+
+void FBPInitCommentHooks(void) {
+    // FBSharedFramework is linked at launch, so this normally latches on the
+    // first pass; the installer is still re-run from the dyld image-load
+    // callback (see FBPEntry.xm) and FBP_ONCE keeps it to a single install.
+    Class model = objc_getClass("FBCommentStreamRootComponentModel");
+    if (model &&
+        FBPClassDefinesSelector(model, @selector(stickyFooterController)) &&
+        FBPClassDefinesSelector(model, @selector(stickyFooterStory))) {
+        FBP_ONCE(gCommentProductBanner) { %init(FBPCommentProductBanner); }
+    } else {
+        FBPLogOnce(@"FBCommentStreamRootComponentModel sticky-footer getters not found — comment product banner not hidden");
+    }
+
+    // The same affiliate card ON a Reel is a separate, Swift-backed surface.
+    Class resolver =
+        NSClassFromString(@"_TtC43FBShortsCreatorStorefrontProductTagResolver43FBShortsCreatorStorefrontProductTagResolver")
+        ?: objc_getClass("FBShortsCreatorStorefrontProductTagResolver");
+    if (resolver && [resolver respondsToSelector:@selector(hasAnyPayloadWithFragment:)]) {
+        FBP_ONCE(gReelsProductTag) { %init(FBPReelsProductTag, FBPShortsProductTagResolver = resolver); }
+        FBPLogOnce(@"reels: creator-storefront product-tag gate installed");
+    } else {
+        FBPLogOnce(@"reels: FBShortsCreatorStorefrontProductTagResolver not found");
+    }
+
+    // Video post affiliate/product banner layout collapse (Issue #13).
+#if defined(__arm64__) || defined(__aarch64__)
+    static BOOL gVideoProductLayoutInstalled = NO;
+    if (!gVideoProductLayoutInstalled) {
+        Class comp = objc_getClass("FDSTouchStateComponent");
+        if (comp) {
+            Class sup = class_getSuperclass(comp);
+            SEL ls = @selector(computeLayoutThatFits:restrictedToSize:relativeToParentSize:);
+            Method sm = sup ? class_getInstanceMethod(sup, ls) : NULL;
+            if (sm) {
+                gFBPSuperLayoutIMP = (void *)method_getImplementation(sm);
+                if (class_addMethod(comp, ls, (IMP)FBPLayoutTrampoline, method_getTypeEncoding(sm))) {
+                    gVideoProductLayoutInstalled = YES;
+                    FBPLogOnce(@"comments: FDSTouchStateComponent layout collapse installed");
+                }
+            }
+        }
+    }
+#endif
+
+    // Video post affiliate/product banner view hiding (Issue #13).
+    Class touchView = objc_getClass("FDSTouchStateComponentView");
+    if (touchView) {
+        FBP_ONCE(gVideoProductBanner) {
+            %init(FBPVideoProductBanner, FDSTouchStateComponentView = touchView);
+            FBPLogOnce(@"comments: FDSTouchStateComponentView banner killer installed");
+        }
+    }
+
+    // Opening a post's comments on All comments rather than Most relevant.
+    Class fetcher = objc_getClass("FBCommentDataFetchUpdatingController");
+    Method starter = fetcher ? class_getInstanceMethod(fetcher, @selector(initWithFeedback:refreshTriggerAnnouncer:toolbox:focusedCommentID:focusedReplyAncestry:queryOptions:)) : NULL;
+    const char *shape = starter ? method_getTypeEncoding(starter) : NULL;
+    Class emitter = objc_getClass("FBCommentSelectedOrderingEmitter");
+    BOOL emitterKnown = emitter && class_getInstanceVariable(emitter, "_selectedRenderingIntent");
+    // The encoding is the check: no two leading BOOLs and an object behind them,
+    // no install, so the offset below is never written on a struct that moved it.
+    if (shape && strstr(shape, kFBPQueryOptionsHead) && emitterKnown) {
+        FBP_ONCE(gCommentOrdering) {
+            %init(FBPCommentOrdering);
+            FBPLogOnce(@"comments: all-comments default installed");
+        }
+    } else {
+        FBPLogOnce(@"comments: comment query options changed shape — comments open on Facebook's own sort");
+    }
+
+    // Comment composer quick-reaction emoji bar suppression.
+    Class emojiCtrl = objc_getClass("FBStaticEmojiBannerController");
+    if (emojiCtrl &&
+        FBPClassDefinesSelector(emojiCtrl, @selector(_bannerProvidingBlock)) &&
+        FBPClassDefinesSelector(emojiCtrl, @selector(commentComposerComponentDidMount))) {
+        FBP_ONCE(gCommentEmojiBanner) {
+            %init(FBPCommentEmojiBanner);
+            FBPLogOnce(@"comments: FBStaticEmojiBannerController quick-emoji blocker installed");
+        }
+    } else {
+        FBPLogOnce(@"comments: FBStaticEmojiBannerController not found — quick emoji bar not hidden");
+    }
+}
